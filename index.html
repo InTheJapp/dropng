@@ -155,6 +155,47 @@
     .progress { background: rgba(255,255,255,.14); }
   }
 
+  /* ---- 下部タブバー（ドック） ---- */
+  #dock {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: min(560px, calc(100% - 16px));
+    display: flex; padding: 6px; border-radius: 999px; z-index: 50;
+    background: rgba(255,255,255,.5);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(255,255,255,.7);
+    box-shadow: 0 14px 34px rgba(31,68,120,.22), inset 0 1px 0 rgba(255,255,255,.85);
+  }
+  #dock-pill {
+    position: absolute; top: 6px; left: 0; height: calc(100% - 12px); width: 60px;
+    border-radius: 999px; background: rgba(255,255,255,.75);
+    box-shadow: 0 4px 14px rgba(31,68,120,.18), inset 0 1px 0 rgba(255,255,255,.9);
+    transition: transform .5s cubic-bezier(.34,1.45,.45,1), width .5s cubic-bezier(.34,1.45,.45,1);
+  }
+  .dock-btn {
+    position: relative; z-index: 1; flex: 1; background: none; border: none; cursor: pointer;
+    padding: 7px 0 5px; font-size: 10px; color: #16233f;
+    display: flex; flex-direction: column; align-items: center; gap: 1px;
+    transition: transform .3s cubic-bezier(.34,1.8,.45,1);
+  }
+  .dock-btn:active { transform: scale(.9); }
+  .dock-btn .di { font-size: 19px; line-height: 1.1; }
+  .dock-btn.active { font-weight: 800; }
+  #ver-line { text-align: center; font-size: 11px; color: rgba(22,35,63,.45); margin-top: 16px; }
+  #btn-refresh {
+    border: 1px solid rgba(255,255,255,.65); background: rgba(255,255,255,.5);
+    border-radius: 50%; width: 23px; height: 23px; font-size: 13px; line-height: 1;
+    cursor: pointer; vertical-align: middle; color: #16233f; padding: 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    #dock { background: rgba(24,32,48,.55); border-color: rgba(255,255,255,.18); }
+    #dock-pill { background: rgba(255,255,255,.20); }
+    .dock-btn { color: #eef3fb; }
+    #ver-line { color: rgba(238,243,251,.4); }
+    #btn-refresh { background: rgba(255,255,255,.14); color: #eef3fb; border-color: rgba(255,255,255,.25); }
+  }
+
   /* ---- iOS風トグルスイッチ ---- */
   .switch { position: relative; width: 51px; height: 31px; flex: none; display: inline-block; }
   .switch input { opacity: 0; width: 100%; height: 100%; position: absolute; inset: 0; margin: 0; cursor: pointer; z-index: 2; }
@@ -311,7 +352,18 @@
   </div>
 
   <p class="note" style="text-align:center;">うまくいかないとき：両方ともこのページを開いたままにしてください。<br>大きいファイルはWi-Fi推奨。</p>
+  <p id="ver-line">DroPng ver 1.7.0 <button id="btn-refresh" title="最新の状態に更新">↻</button></p>
 </div>
+
+<nav id="dock">
+  <div id="dock-pill"></div>
+  <button class="dock-btn" data-key="home"><span class="di">🏠</span><span class="dl">ホーム</span></button>
+  <button class="dock-btn" data-key="send"><span class="di">📤</span><span class="dl">送る</span></button>
+  <button class="dock-btn" data-key="recv"><span class="di">📥</span><span class="dl">受け取る</span></button>
+  <button class="dock-btn" data-key="qr"><span class="di">📷</span><span class="dl">QR</span></button>
+  <button class="dock-btn" data-key="box"><span class="di">📦</span><span class="dl">置き場</span></button>
+  <button class="dock-btn" data-key="options"><span class="di">⚙️</span><span class="dl">設定</span></button>
+</nav>
 
 <div id="qr-reader" class="hidden">
   <video id="qr-video" playsinline muted></video>
@@ -348,10 +400,11 @@
     return n + " B";
   }
   function show(id) {
-    ["screen-home", "screen-send", "screen-recv", "screen-options"].forEach(function (s) {
+    ["screen-home", "screen-send", "screen-recv", "screen-options", "screen-box"].forEach(function (s) {
       $(s).classList.toggle("hidden", s !== id);
     });
     window.scrollTo(0, 0);
+    if (dockMap[id]) setDockActive(dockMap[id]);
   }
 
   // ---------- EXIFプライバシー ----------
@@ -835,6 +888,47 @@
   document.querySelectorAll("[data-back]").forEach(function (b) {
     b.addEventListener("click", function () { location.reload(); });
   });
+  // ---------- 下部タブバー ----------
+  var dockKey = "home";
+  function setDockActive(key) {
+    dockKey = key;
+    document.querySelectorAll(".dock-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-key") === key);
+    });
+    var btn = document.querySelector('.dock-btn[data-key="' + key + '"]');
+    var pill = $("dock-pill");
+    if (btn && pill) {
+      pill.style.width = btn.offsetWidth + "px";
+      pill.style.transform = "translateX(" + btn.offsetLeft + "px)";
+    }
+  }
+  window.__setDockActive = setDockActive;
+  var dockMap = { "screen-home": "home", "screen-send": "send", "screen-recv": "recv", "screen-options": "options" };
+  document.querySelectorAll(".dock-btn").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var key = b.getAttribute("data-key");
+      if (key === "home") show("screen-home");
+      else if (key === "send") $("btn-to-send").click();
+      else if (key === "recv") $("btn-to-recv").click();
+      else if (key === "qr") startQrReader();
+      else if (key === "box") $("btn-to-box").click();
+      else if (key === "options") $("btn-to-options").click();
+    });
+  });
+  window.addEventListener("resize", function () { setDockActive(dockKey); });
+  window.addEventListener("load", function () { setDockActive(dockKey); });
+  setDockActive("home");
+  $("btn-refresh").addEventListener("click", function () {
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      navigator.serviceWorker.getRegistration().then(function (r) {
+        if (r) r.update();
+        setTimeout(function () { location.reload(); }, 350);
+      }).catch(function () { location.reload(); });
+    } else {
+      location.reload();
+    }
+  });
+
   // ---------- QRコードリーダー ----------
   var qrStream = null, qrTimer = null;
   function stopQrReader() {
@@ -969,6 +1063,7 @@
     });
     $("screen-box").classList.remove("hidden");
     window.scrollTo(0, 0);
+    if (window.__setDockActive) window.__setDockActive("box");
     renderHistory();
   }
   $("btn-to-box").addEventListener("click", showBox);
