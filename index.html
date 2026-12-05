@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ファイル転送 | かんたん送信</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: #f2f2f7; color: #1c1c1e; min-height: 100vh;
+    padding: 20px 16px 40px;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 22px; text-align: center; margin: 12px 0 4px; }
+  .sub { text-align: center; color: #6e6e73; font-size: 13px; margin-bottom: 20px; }
+  .card {
+    background: #fff; border-radius: 16px; padding: 20px 16px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 16px;
+  }
+  .role-btns { display: flex; gap: 12px; }
+  .role-btn {
+    flex: 1; border: none; border-radius: 14px; padding: 22px 8px;
+    font-size: 17px; font-weight: 700; cursor: pointer; color: #fff;
+  }
+  .role-btn.send { background: #007aff; }
+  .role-btn.recv { background: #34c759; }
+  .role-btn small { display: block; font-weight: 400; font-size: 12px; margin-top: 6px; opacity: .9; }
+  h2 { font-size: 16px; margin-bottom: 12px; }
+  .hidden { display: none !important; }
+  .file-label {
+    display: block; text-align: center; border: 2px dashed #c7c7cc; border-radius: 12px;
+    padding: 26px 10px; color: #007aff; font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  .file-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 9px 2px; border-bottom: 1px solid #eee; font-size: 14px;
+  }
+  .file-item .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
+  .file-item .fsize { color: #6e6e73; font-size: 12px; white-space: nowrap; }
+  .big-btn {
+    display: block; width: 100%; border: none; border-radius: 12px; padding: 15px;
+    font-size: 16px; font-weight: 700; color: #fff; background: #007aff; cursor: pointer; margin-top: 14px;
+  }
+  .big-btn:disabled { background: #c7c7cc; }
+  .big-btn.green { background: #34c759; }
+  .code-box {
+    text-align: center; font-size: 40px; font-weight: 800; letter-spacing: 8px;
+    background: #f2f2f7; border-radius: 12px; padding: 16px 4px; margin: 10px 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .code-input {
+    width: 100%; font-size: 30px; font-weight: 800; letter-spacing: 8px; text-align: center;
+    border: 2px solid #c7c7cc; border-radius: 12px; padding: 12px 4px;
+    font-variant-numeric: tabular-nums; background: #fff;
+  }
+  .status { text-align: center; font-size: 14px; color: #3a3a3c; margin: 12px 0 4px; min-height: 20px; }
+  .status.err { color: #ff3b30; }
+  .progress { height: 10px; background: #e5e5ea; border-radius: 5px; overflow: hidden; margin: 8px 0 4px; }
+  .progress > div { height: 100%; width: 0%; background: #007aff; transition: width .15s; }
+  .progress.green > div { background: #34c759; }
+  .dl-btn {
+    display: inline-block; background: #34c759; color: #fff; text-decoration: none;
+    border-radius: 8px; padding: 7px 14px; font-size: 14px; font-weight: 700;
+  }
+  .link-row { display: flex; gap: 8px; margin-top: 10px; }
+  .link-row input {
+    flex: 1; border: 1px solid #c7c7cc; border-radius: 8px; padding: 9px; font-size: 12px; color: #3a3a3c;
+  }
+  .link-row button {
+    border: none; background: #e5e5ea; border-radius: 8px; padding: 9px 14px; font-size: 13px; cursor: pointer;
+  }
+  .note { font-size: 12px; color: #6e6e73; line-height: 1.6; }
+  .back { background: none; border: none; color: #007aff; font-size: 15px; cursor: pointer; padding: 4px 0 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📤 かんたん送信</h1>
+  <p class="sub">AirDropの代わりに、ブラウザだけでファイルを送れるやつ。<br>相手がiPhoneでもAndroidでもPCでもOK。</p>
+
+  <!-- 役割選択 -->
+  <div class="card" id="screen-home">
+    <div class="role-btns">
+      <button class="role-btn send" id="btn-to-send">送る<small>ファイルを選んでコードを見せる</small></button>
+      <button class="role-btn recv" id="btn-to-recv">受け取る<small>相手のコードを入力する</small></button>
+    </div>
+    <p class="note" style="margin-top:14px;">ファイルはサーバーを通らず、端末どうしで直接やり取りします（P2P）。このページを閉じると接続は切れます。</p>
+  </div>
+
+  <!-- 送信画面 -->
+  <div class="card hidden" id="screen-send">
+    <button class="back" data-back>← もどる</button>
+    <h2>送るファイルを選ぶ</h2>
+    <label class="file-label" for="file-input">＋ ファイルを選ぶ（複数OK）</label>
+    <input type="file" id="file-input" multiple class="hidden">
+    <div id="send-file-list"></div>
+    <button class="big-btn" id="btn-make-code" disabled>コードを表示する</button>
+    <div id="send-step2" class="hidden">
+      <p class="status">このコードを受け取る側で入力してもらってください</p>
+      <div class="code-box" id="send-code">------</div>
+      <div class="link-row">
+        <input type="text" id="share-link" readonly>
+        <button id="btn-copy-link">コピー</button>
+      </div>
+      <p class="status" id="send-status">相手の接続を待っています…</p>
+      <div id="send-progress-area"></div>
+    </div>
+  </div>
+
+  <!-- 受信画面 -->
+  <div class="card hidden" id="screen-recv">
+    <button class="back" data-back>← もどる</button>
+    <h2>相手のコードを入力</h2>
+    <input class="code-input" id="recv-code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="------">
+    <button class="big-btn green" id="btn-connect">接続する</button>
+    <p class="status" id="recv-status"></p>
+    <div id="recv-file-list"></div>
+  </div>
+
+  <p class="note" style="text-align:center;">うまくいかないとき：両方ともこのページを開いたままにしてください。<br>大きいファイルはWi-Fi推奨。</p>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var PREFIX = "soradrop-";
+  var CHUNK = 16384;
+
+  function $(id) { return document.getElementById(id); }
+  function fmtSize(n) {
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+    return n + " B";
+  }
+  function show(id) {
+    ["screen-home", "screen-send", "screen-recv"].forEach(function (s) {
+      $(s).classList.toggle("hidden", s !== id);
+    });
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- 送信側 ----------
+  var sendFiles = [];
+  var sendPeer = null, sendConn = null;
+
+  $("btn-to-send").addEventListener("click", function () { show("screen-send"); });
+  $("file-input").addEventListener("change", function (e) {
+    sendFiles = Array.prototype.slice.call(e.target.files || []);
+    var list = $("send-file-list");
+    list.innerHTML = "";
+    sendFiles.forEach(function (f) {
+      var row = document.createElement("div");
+      row.className = "file-item";
+      var name = document.createElement("span");
+      name.className = "fname"; name.textContent = f.name;
+      var size = document.createElement("span");
+      size.className = "fsize"; size.textContent = fmtSize(f.size);
+      row.appendChild(name); row.appendChild(size);
+      list.appendChild(row);
+    });
+    $("btn-make-code").disabled = sendFiles.length === 0;
+  });
+
+  $("btn-make-code").addEventListener("click", function () {
+    var code = String(Math.floor(100000 + Math.random() * 900000));
+    if (sendPeer) { try { sendPeer.destroy(); } catch (e) {} }
+    sendPeer = new Peer(PREFIX + code);
+    sendPeer.on("open", function () {
+      $("send-code").textContent = code;
+      var url = location.origin + location.pathname + "?c=" + code;
+      $("share-link").value = url;
+      $("send-step2").classList.remove("hidden");
+      $("btn-make-code").disabled = true;
+      setStatus("send-status", "相手の接続を待っています…", false);
+    });
+    sendPeer.on("connection", function (conn) {
+      sendConn = conn;
+      conn.on("open", function () {
+        setStatus("send-status", "接続しました。送信の準備中…", false);
+      });
+      conn.on("data", function (data) {
+        if (typeof data === "string") {
+          var msg;
+          try { msg = JSON.parse(data); } catch (e) { return; }
+          if (msg.type === "ready") sendAllFiles();
+        }
+      });
+      conn.on("close", function () {
+        setStatus("send-status", "接続が切れました。", true);
+      });
+    });
+    sendPeer.on("error", function (err) {
+      if (err.type === "unavailable-id") {
+        setStatus("send-status", "コードが重なりました。もう一度「コードを表示する」を押してください。", true);
+        $("btn-make-code").disabled = false;
+      } else {
+        setStatus("send-status", "エラー：" + err.type, true);
+      }
+    });
+  });
+
+  $("btn-copy-link").addEventListener("click", function () {
+    var inp = $("share-link");
+    inp.select();
+    inp.setSelectionRange(0, inp.value.length);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(inp.value);
+    } else {
+      document.execCommand("copy");
+    }
+    $("btn-copy-link").textContent = "コピーした！";
+    setTimeout(function () { $("btn-copy-link").textContent = "コピー"; }, 1500);
+  });
+
+  function setStatus(id, text, isErr) {
+    var el = $(id);
+    el.textContent = text;
+    el.className = "status" + (isErr ? " err" : "");
+  }
+
+  function waitDrain(conn) {
+    return new Promise(function (resolve) {
+      (function check() {
+        if (conn.bufferSize < 4 * 1024 * 1024) resolve();
+        else setTimeout(check, 60);
+      })();
+    });
+  }
+
+  function sendAllFiles() {
+    var conn = sendConn;
+    var area = $("send-progress-area");
+    area.innerHTML = "";
+    var chain = Promise.resolve();
+    sendFiles.forEach(function (file, idx) {
+      chain = chain.then(function () { return sendOneFile(conn, file, idx, area); });
+    });
+    chain.then(function () {
+      conn.send(JSON.stringify({ type: "done" }));
+      setStatus("send-status", "全部送れました 🎉", false);
+    }).catch(function () {
+      setStatus("send-status", "送信中に接続が切れました。", true);
+    });
+  }
+
+  function sendOneFile(conn, file, idx, area) {
+    return new Promise(function (resolve, reject) {
+      var label = document.createElement("div");
+      label.className = "file-item";
+      label.innerHTML = "";
+      var name = document.createElement("span");
+      name.className = "fname"; name.textContent = file.name;
+      var pct = document.createElement("span");
+      pct.className = "fsize"; pct.textContent = "0%";
+      label.appendChild(name); label.appendChild(pct);
+      var bar = document.createElement("div");
+      bar.className = "progress";
+      var fill = document.createElement("div");
+      bar.appendChild(fill);
+      area.appendChild(label); area.appendChild(bar);
+
+      conn.send(JSON.stringify({
+        type: "meta", index: idx, name: file.name,
+        size: file.size, mime: file.type || "application/octet-stream"
+      }));
+
+      var offset = 0;
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("read")); };
+      reader.onload = function (e) {
+        conn.send(e.target.result);
+        offset += e.target.result.byteLength;
+        var p = file.size ? Math.floor(offset / file.size * 100) : 100;
+        fill.style.width = p + "%";
+        pct.textContent = p + "%";
+        if (offset < file.size) {
+          waitDrain(conn).then(sliceNext);
+        } else {
+          waitForAck(conn, idx).then(resolve, reject);
+        }
+      };
+      function sliceNext() {
+        var slice = file.slice(offset, offset + CHUNK);
+        reader.readAsArrayBuffer(slice);
+      }
+      if (file.size === 0) {
+        waitForAck(conn, idx).then(resolve, reject);
+      } else {
+        sliceNext();
+      }
+    });
+  }
+
+  function waitForAck(conn, idx) {
+    return new Promise(function (resolve, reject) {
+      function onData(data) {
+        if (typeof data !== "string") return;
+        var msg;
+        try { msg = JSON.parse(data); } catch (e) { return; }
+        if (msg.type === "ack" && msg.index === idx) {
+          conn.off("data", onData);
+          resolve();
+        }
+      }
+      conn.on("data", onData);
+      setTimeout(function () { conn.off("data", onData); resolve(); }, 15000);
+    });
+  }
+
+  // ---------- 受信側 ----------
+  var recvPeer = null, recvConn = null;
+  var cur = null; // {meta, chunks, received}
+
+  $("btn-to-recv").addEventListener("click", function () {
+    show("screen-recv");
+    var m = /[?&]c=(\d{6})/.exec(location.search);
+    if (m) $("recv-code").value = m[1];
+  });
+
+  $("btn-connect").addEventListener("click", function () {
+    var code = $("recv-code").value.replace(/\D/g, "");
+    if (code.length !== 6) {
+      setStatus("recv-status", "6桁のコードを入力してください。", true);
+      return;
+    }
+    if (recvPeer) { try { recvPeer.destroy(); } catch (e) {} }
+    $("recv-file-list").innerHTML = "";
+    setStatus("recv-status", "接続中…", false);
+    recvPeer = new Peer();
+    recvPeer.on("open", function () {
+      recvConn = recvPeer.connect(PREFIX + code, { reliable: true });
+      recvConn.on("open", function () {
+        setStatus("recv-status", "接続しました。ファイルが届くのを待っています…", false);
+        recvConn.send(JSON.stringify({ type: "ready" }));
+      });
+      recvConn.on("data", onRecvData);
+      recvConn.on("close", function () {
+        setStatus("recv-status", "接続が切れました。", true);
+      });
+    });
+    recvPeer.on("error", function (err) {
+      if (err.type === "peer-unavailable") {
+        setStatus("recv-status", "そのコードの相手が見つかりません。相手が「コードを表示」した状態か確認してください。", true);
+      } else {
+        setStatus("recv-status", "エラー：" + err.type, true);
+      }
+    });
+  });
+
+  function onRecvData(data) {
+    if (typeof data === "string") {
+      var msg;
+      try { msg = JSON.parse(data); } catch (e) { return; }
+      if (msg.type === "meta") {
+        cur = { meta: msg, chunks: [], received: 0 };
+        cur.row = document.createElement("div");
+        cur.row.className = "file-item";
+        var name = document.createElement("span");
+        name.className = "fname"; name.textContent = msg.name;
+        var pct = document.createElement("span");
+        pct.className = "fsize"; pct.textContent = "0% / " + fmtSize(msg.size);
+        cur.row.appendChild(name); cur.row.appendChild(pct);
+        cur.bar = document.createElement("div");
+        cur.bar.className = "progress green";
+        cur.fill = document.createElement("div");
+        cur.bar.appendChild(cur.fill);
+        var list = $("recv-file-list");
+        list.appendChild(cur.row); list.appendChild(cur.bar);
+        cur.pctEl = pct;
+        if (msg.size === 0) finishFile();
+      } else if (msg.type === "done") {
+        setStatus("recv-status", "全部届きました 🎉 下のボタンから保存してください。", false);
+      }
+      return;
+    }
+    // binary chunk
+    if (!cur) return;
+    cur.chunks.push(data);
+    cur.received += data.byteLength || data.size || 0;
+    var p = cur.meta.size ? Math.floor(cur.received / cur.meta.size * 100) : 100;
+    cur.fill.style.width = p + "%";
+    cur.pctEl.textContent = p + "% / " + fmtSize(cur.meta.size);
+    if (cur.received >= cur.meta.size) finishFile();
+  }
+
+  function finishFile() {
+    var blob = new Blob(cur.chunks, { type: cur.meta.mime });
+    var url = URL.createObjectURL(blob);
+    cur.pctEl.textContent = "完了 " + fmtSize(cur.meta.size);
+    var dl = document.createElement("a");
+    dl.className = "dl-btn";
+    dl.href = url;
+    dl.download = cur.meta.name;
+    dl.textContent = "保存する";
+    var row2 = document.createElement("div");
+    row2.className = "file-item";
+    var nm = document.createElement("span");
+    nm.className = "fname"; nm.textContent = cur.meta.name;
+    row2.appendChild(nm); row2.appendChild(dl);
+    $("recv-file-list").appendChild(row2);
+    if (recvConn) recvConn.send(JSON.stringify({ type: "ack", index: cur.meta.index }));
+    cur = null;
+  }
+
+  // ---------- 共通 ----------
+  document.querySelectorAll("[data-back]").forEach(function (b) {
+    b.addEventListener("click", function () { location.reload(); });
+  });
+  // 受け取るリンク（?c=）で開いたら自動で受信画面へ
+  if (/[?&]c=\d{6}/.test(location.search)) {
+    show("screen-recv");
+    var m = /[?&]c=(\d{6})/.exec(location.search);
+    if (m) $("recv-code").value = m[1];
+  }
+})();
+</script>
+</body>
+</html>
