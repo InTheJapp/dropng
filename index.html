@@ -154,6 +154,43 @@
     .file-label { background: rgba(255,255,255,.06); }
     .progress { background: rgba(255,255,255,.14); }
   }
+
+  /* ---- Motion pack: Liquid Glass風スプリング ---- */
+  .role-btn, .big-btn, .qr-scan-btn, .dl-btn, .link-row button, #img-viewer button, #qr-reader button {
+    transition: transform .45s cubic-bezier(.34,1.9,.45,1), box-shadow .3s ease, filter .2s ease;
+  }
+  .role-btn:active, .big-btn:active, .qr-scan-btn:active, .dl-btn:active, .link-row button:active {
+    transform: scale(.95);
+    transition-duration: .12s;
+  }
+  .card:not(.hidden) { animation: cardIn .55s cubic-bezier(.3,1.35,.4,1) both; }
+  @keyframes cardIn {
+    from { opacity: 0; transform: translateY(16px) scale(.975); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .code-box { animation: gelIn .6s cubic-bezier(.3,1.6,.4,1) both; }
+  @keyframes gelIn {
+    0% { transform: scale(.92); } 55% { transform: scale(1.03); } 100% { transform: scale(1); }
+  }
+  body::before, body::after {
+    content: ""; position: fixed; border-radius: 50%; z-index: -1; pointer-events: none;
+  }
+  body::before {
+    width: 55vmax; height: 55vmax; left: -18vmax; top: -20vmax;
+    background: radial-gradient(circle, rgba(90,200,250,.35), rgba(90,200,250,0) 65%);
+    animation: drift1 26s ease-in-out infinite alternate;
+  }
+  body::after {
+    width: 60vmax; height: 60vmax; right: -22vmax; bottom: -24vmax;
+    background: radial-gradient(circle, rgba(80,230,170,.30), rgba(80,230,170,0) 65%);
+    animation: drift2 32s ease-in-out infinite alternate;
+  }
+  @keyframes drift1 { from { transform: translate(0,0) scale(1); } to { transform: translate(7vmax, 4vmax) scale(1.12); } }
+  @keyframes drift2 { from { transform: translate(0,0) scale(1.08); } to { transform: translate(-6vmax, -5vmax) scale(.96); } }
+  .progress > div { transition: width .3s cubic-bezier(.3,1.2,.4,1); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
