@@ -304,7 +304,7 @@
     <p class="note" style="margin-top:12px;">両方オフ＝そのまま送る（無加工）。「位置情報だけ消す」場合は撮影日時やカメラ機種などの情報はそのまま残ります。「全部消す」をオンにすると位置情報も含め全て消えます。設定はこの端末に保存され、P2P送信とファイル置き場の両方に適用されます。</p>
     <h2 style="margin-top:22px;">アプリの更新</h2>
     <button class="big-btn secondary" id="btn-update">最新版に更新する</button>
-    <p class="note" style="margin-top:8px;">現在のバージョン：<span id="opt-ver">1.8.0</span>（新しい版は自動で検知して読み直します。手動で今すぐ確認もできます）</p>
+    <p class="note" style="margin-top:8px;">現在のバージョン：<span id="opt-ver">1.9.0</span>（新しい版は自動で検知して読み直します。手動で今すぐ確認もできます）</p>
   </div>
 
   <!-- 置き場画面 -->
@@ -345,11 +345,11 @@
       <h2 style="font-size:14px;">この端末から置いたもの</h2>
       <div id="box-history"></div>
     </div>
-    <p class="note" style="margin-top:12px;">置き場の容量は無料枠で合計5GBまで。コードを知っている人は誰でも取り出せるので、他人に見せたくないファイルのコードは教えないでください。</p>
+    <p class="note" style="margin-top:12px;">置き場の容量は無料枠で合計1GBまで（1ファイル50MBまで）。コードを知っている人は誰でも取り出せるので、他人に見せたくないファイルのコードは教えないでください。</p>
   </div>
 
   <p class="note" style="text-align:center;">うまくいかないとき：両方ともこのページを開いたままにしてください。<br>大きいファイルはWi-Fi推奨。</p>
-  <p id="ver-line">DroPng ver 1.8.0</p>
+  <p id="ver-line">DroPng ver 1.9.0</p>
 </div>
 
 <nav id="dock">
@@ -379,16 +379,12 @@
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
 <script>
 (function () {
   "use strict";
   var PREFIX = "soradrop-";
   var CHUNK = 16384;
-  var APP_VERSION = "1.8.0";
+  var APP_VERSION = "1.9.0";
 
   // ---------- 自動アップデート（PhysiQ方式：新版を検知したら自動で読み直す） ----------
   function isBusyNow() {
@@ -1054,14 +1050,8 @@
 <script>
 (function () {
   "use strict";
-  var FB_CONFIG = {
-    apiKey: "AIzaSyCoEe0fREx6JCMZTwDgYyDx41rqquHS83Y",
-    authDomain: "physiq-d2fee.firebaseapp.com",
-    projectId: "physiq-d2fee",
-    storageBucket: "physiq-d2fee.firebasestorage.app",
-    messagingSenderId: "102814571773",
-    appId: "1:102814571773:web:183c8bda537d8e57d2b294"
-  };
+  var SB_URL = "https://duzzsxzqeihvsmcnktjm.supabase.co";
+  var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR1enpzeHpxZWlodnNtY25rdGptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0NjY1NjQsImV4cCI6MjExMjA0MjU2NH0.Q3wckW_3Q81vmLqFxk76ycj2ubBhCGXYXagMDoLLDNM";
   function $(id) { return document.getElementById(id); }
   function fmtSize(n) {
     if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
@@ -1079,27 +1069,60 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-
-  var fbReady = null;
-  function ensureFirebase() {
-    if (fbReady) return fbReady;
-    fbReady = new Promise(function (resolve, reject) {
-      try {
-        if (typeof firebase === "undefined") { reject(new Error("sdk")); return; }
-        if (!firebase.apps.length) firebase.initializeApp(FB_CONFIG);
-        firebase.auth().signInAnonymously().then(function () {
-          resolve({
-            db: firebase.firestore(),
-            st: firebase.storage()
-          });
-        }).catch(reject);
-      } catch (e) { reject(e); }
+  function sbHeaders(json) {
+    var h = { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY };
+    if (json) h["Content-Type"] = "application/json";
+    return h;
+  }
+  function sbList(code) {
+    return fetch(SB_URL + "/storage/v1/object/list/box", {
+      method: "POST", headers: sbHeaders(true),
+      body: JSON.stringify({ prefix: code + "/", limit: 100 })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("list " + r.status);
+      return r.json();
+    }).then(function (arr) {
+      return (arr || []).filter(function (o) { return o.name && o.name !== "_meta.json"; });
     });
-    return fbReady;
+  }
+  function sbUpload(code, name, blob, contentType, onProg) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", SB_URL + "/storage/v1/object/box/" + code + "/" + encodeURIComponent(name));
+      xhr.setRequestHeader("apikey", SB_KEY);
+      xhr.setRequestHeader("Authorization", "Bearer " + SB_KEY);
+      xhr.setRequestHeader("Content-Type", contentType || "application/octet-stream");
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable && onProg) onProg(Math.floor(e.loaded / e.total * 100));
+      };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error("upload " + xhr.status));
+      };
+      xhr.onerror = function () { reject(new Error("network")); };
+      xhr.send(blob);
+    });
+  }
+  function sbDelete(paths) {
+    return fetch(SB_URL + "/storage/v1/object/box", {
+      method: "DELETE", headers: sbHeaders(true),
+      body: JSON.stringify({ prefixes: paths })
+    }).then(function (r) {
+      if (!r.ok) throw new Error("delete " + r.status);
+    });
+  }
+  function publicUrl(code, name) {
+    return SB_URL + "/storage/v1/object/public/box/" + code + "/" + encodeURIComponent(name);
+  }
+  function fetchMeta(code) {
+    return fetch(publicUrl(code, "_meta.json")).then(function (r) {
+      if (!r.ok) return {};
+      return r.json();
+    }).catch(function () { return {}; });
   }
 
   function showBox() {
-    ["screen-home", "screen-send", "screen-recv"].forEach(function (s) {
+    ["screen-home", "screen-send", "screen-recv", "screen-options"].forEach(function (s) {
       $(s).classList.add("hidden");
     });
     $("screen-box").classList.remove("hidden");
@@ -1134,33 +1157,42 @@
     $("btn-box-upload").disabled = putFiles.length === 0;
   });
 
-  function randomId(len) {
-    var chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-    var s = "";
-    for (var i = 0; i < len; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
-    return s;
+  function makeCode() {
+    var code = String(Math.floor(100000 + Math.random() * 900000));
+    return sbList(code).then(function (items) {
+      if (!items.length) return code;
+      return makeCode();
+    });
   }
 
   $("btn-box-upload").addEventListener("click", function () {
     if (!putFiles.length) return;
     $("btn-box-upload").disabled = true;
-    setSt("box-put-status", "置き場に接続中…", false);
+    window.__boxBusy = true;
+    setSt("box-put-status", "準備中…", false);
     var prep = (window.__prepareFiles ? window.__prepareFiles(putFiles) : Promise.resolve(putFiles.map(function (f) { return { file: f, applied: "" }; })));
     prep.then(function (prepared) {
-      return ensureFirebase().then(function (fb) {
-        return makeCode(fb.db).then(function (code) {
-          var batch = randomId(14);
-          var chain = Promise.resolve();
-          prepared.forEach(function (p, idx) {
-            chain = chain.then(function () { return uploadOne(fb, p.file, idx, code, batch, p.applied); });
+      return makeCode().then(function (code) {
+        var meta = {};
+        var chain = Promise.resolve();
+        prepared.forEach(function (p, idx) {
+          meta[p.file.name] = p.applied || "";
+          chain = chain.then(function () {
+            return sbUpload(code, p.file.name, p.file, p.file.type, function (pct) {
+              setSt("box-put-status", "アップロード中 " + (idx + 1) + "件目：" + p.file.name + " " + pct + "%", false);
+            });
           });
-          return chain.then(function () { return { code: code, batch: batch }; });
         });
+        return chain.then(function () {
+          var metaBlob = new Blob([JSON.stringify(meta)], { type: "application/json" });
+          return sbUpload(code, "_meta.json", metaBlob, "application/json", null).catch(function () {});
+        }).then(function () { return code; });
       });
-    }).then(function (res) {
+    }).then(function (code) {
+      window.__boxBusy = false;
       setSt("box-put-status", "置けました 🎉", false);
-      $("box-code").textContent = res.code;
-      var url = location.origin + location.pathname + "?box=" + res.code;
+      $("box-code").textContent = code;
+      var url = location.origin + location.pathname + "?box=" + code;
       $("box-share-link").value = url;
       try {
         if (typeof QRCode !== "undefined") {
@@ -1170,45 +1202,15 @@
         }
       } catch (e) {}
       $("box-put-result").classList.remove("hidden");
-      saveHistory(res.code, res.batch, putFiles.map(function (f) { return f.name; }));
+      saveHistory(code, putFiles.map(function (f) { return f.name; }));
       renderHistory();
       $("btn-box-upload").disabled = false;
     }).catch(function (err) {
-      setSt("box-put-status", "失敗しました：" + (err && err.message ? err.message : err) + "（置き場の初期設定がまだかも）", true);
+      window.__boxBusy = false;
+      setSt("box-put-status", "失敗しました：" + (err && err.message ? err.message : err), true);
       $("btn-box-upload").disabled = false;
     });
   });
-
-  function makeCode(db) {
-    var code = String(Math.floor(100000 + Math.random() * 900000));
-    return db.collection("boxfiles").where("code", "==", code).limit(1).get().then(function (snap) {
-      if (snap.empty) return code;
-      return makeCode(db);
-    });
-  }
-
-  function uploadOne(fb, file, idx, code, batch, applied) {
-    return new Promise(function (resolve, reject) {
-      var path = "box/" + batch + "/" + file.name;
-      var ref = fb.st.ref().child(path);
-      var meta = {
-        contentType: file.type || "application/octet-stream",
-        contentDisposition: "attachment; filename*=UTF-8''" + encodeURIComponent(file.name)
-      };
-      var task = ref.put(file, meta);
-      task.on("state_changed", function (snap) {
-        var p = snap.totalBytes ? Math.floor(snap.bytesTransferred / snap.totalBytes * 100) : 0;
-        setSt("box-put-status", "アップロード中 " + (idx + 1) + "件目：" + file.name + " " + p + "%", false);
-      }, reject, function () {
-        fb.db.collection("boxfiles").add({
-          code: code, batch: batch, name: file.name, exif: applied || "",
-          size: file.size, mime: file.type || "application/octet-stream",
-          path: path,
-          createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        }).then(resolve, reject);
-      });
-    });
-  }
 
   $("btn-box-copy").addEventListener("click", function () {
     var inp = $("box-share-link");
@@ -1228,89 +1230,70 @@
     if (code.length !== 6) { setSt("box-get-status", "6桁のコードを入力してください。", true); return; }
     setSt("box-get-status", "探しています…", false);
     $("box-get-list").innerHTML = "";
-    ensureFirebase().then(function (fb) {
-      return fb.db.collection("boxfiles").where("code", "==", code).get().then(function (snap) {
-        if (snap.empty) {
-          setSt("box-get-status", "そのコードのファイルは見つかりませんでした。", true);
-          return;
-        }
-        setSt("box-get-status", snap.size + "件見つかりました", false);
-        snap.forEach(function (doc) {
-          var d = doc.data();
-          var row = document.createElement("div");
-          row.className = "file-item";
-          row.innerHTML = '<span class="fname">' + esc(d.name) + (d.exif === "gps" ? "（位置情報なし）" : (d.exif === "all" ? "（EXIFなし）" : "")) + '</span><span class="fsize">' + fmtSize(d.size) + "</span>";
-          var btn = document.createElement("button");
-          btn.className = "dl-btn";
-          btn.style.border = "none";
-          btn.style.cursor = "pointer";
-          btn.textContent = "ダウンロード";
-          var shareBtn2 = null;
-          if ((d.mime || "").indexOf("image/") === 0) {
-            shareBtn2 = document.createElement("button");
-            shareBtn2.className = "dl-btn";
-            shareBtn2.style.cssText = "border:none;cursor:pointer;background:#007aff;margin-left:6px;";
-            shareBtn2.textContent = "写真に保存";
-            shareBtn2.addEventListener("click", function () {
-              shareBtn2.textContent = "準備中…";
-              fb.st.ref().child(d.path).getDownloadURL().then(function (url) {
-                return fetch(url).then(function (r) { return r.blob(); }).then(function (blob) {
-                  shareBtn2.textContent = "写真に保存";
-                  var v = document.getElementById("img-viewer");
-                  var im = document.getElementById("viewer-img");
-                  im.src = URL.createObjectURL(blob);
-                  v.classList.remove("hidden");
-                });
-              }).catch(function () {
-                shareBtn2.textContent = "写真に保存";
-                alert("画像を開けませんでした。「ダウンロード」から保存してください。");
-              });
-            });
-          } else if ((d.mime || "").indexOf("video/") === 0) {
-            shareBtn2 = document.createElement("button");
-            shareBtn2.className = "dl-btn";
-            shareBtn2.style.cssText = "border:none;cursor:pointer;background:#007aff;margin-left:6px;";
-            shareBtn2.textContent = "写真に保存";
-            shareBtn2.addEventListener("click", function () {
-              shareBtn2.textContent = "準備中…";
-              fb.st.ref().child(d.path).getDownloadURL().then(function (url) {
-                return fetch(url).then(function (r) { return r.blob(); }).then(function (blob) {
-                  shareBtn2.textContent = "写真に保存";
-                  try {
-                    var file = new File([blob], d.name, { type: d.mime || blob.type });
-                    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-                      navigator.share({ files: [file] }).catch(function () {});
-                      return;
-                    }
-                  } catch (e) {}
-                  window.open(url, "_blank");
-                });
-              }).catch(function () {
-                shareBtn2.textContent = "写真に保存";
-              });
-            });
-          }
-          btn.addEventListener("click", function () {
-            btn.textContent = "準備中…";
-            fb.st.ref().child(d.path).getDownloadURL().then(function (url) {
-              var a = document.createElement("a");
-              a.href = url;
-              a.download = d.name;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              btn.textContent = "ダウンロード";
+    Promise.all([sbList(code), fetchMeta(code)]).then(function (res) {
+      var items = res[0], meta = res[1] || {};
+      if (!items.length) {
+        setSt("box-get-status", "そのコードのファイルは見つかりませんでした。", true);
+        return;
+      }
+      setSt("box-get-status", items.length + "件見つかりました", false);
+      items.forEach(function (o) {
+        var name = o.name;
+        var size = (o.metadata && o.metadata.size) || 0;
+        var mime = (o.metadata && o.metadata.mimetype) || "";
+        var exif = meta[name] || "";
+        var row = document.createElement("div");
+        row.className = "file-item";
+        row.innerHTML = '<span class="fname">' + esc(name) + (exif === "gps" ? "（位置情報なし）" : (exif === "all" ? "（EXIFなし）" : "")) + '</span><span class="fsize">' + fmtSize(size) + "</span>";
+        var btn = document.createElement("button");
+        btn.className = "dl-btn";
+        btn.style.border = "none";
+        btn.style.cursor = "pointer";
+        btn.textContent = "ダウンロード";
+        btn.addEventListener("click", function () {
+          btn.textContent = "準備中…";
+          fetch(publicUrl(code, name)).then(function (r) { return r.blob(); }).then(function (blob) {
+            if (window.__saveBlob) window.__saveBlob(blob, name);
+            btn.textContent = "ダウンロード";
+          }).catch(function () { btn.textContent = "失敗"; });
+        });
+        var shareBtn2 = null;
+        if (mime.indexOf("image/") === 0 || mime.indexOf("video/") === 0) {
+          shareBtn2 = document.createElement("button");
+          shareBtn2.className = "dl-btn";
+          shareBtn2.style.cssText = "border:none;cursor:pointer;background:#007aff;margin-left:6px;";
+          shareBtn2.textContent = "写真に保存";
+          shareBtn2.addEventListener("click", function () {
+            shareBtn2.textContent = "準備中…";
+            fetch(publicUrl(code, name)).then(function (r) { return r.blob(); }).then(function (blob) {
+              shareBtn2.textContent = "写真に保存";
+              if (mime.indexOf("image/") === 0) {
+                var v = document.getElementById("img-viewer");
+                var im = document.getElementById("viewer-img");
+                im.src = URL.createObjectURL(blob);
+                v.classList.remove("hidden");
+              } else {
+                try {
+                  var file = new File([blob], name, { type: mime || blob.type });
+                  if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+                    navigator.share({ files: [file] }).catch(function () {});
+                    return;
+                  }
+                } catch (e) {}
+                window.open(publicUrl(code, name), "_blank");
+              }
             }).catch(function () {
-              btn.textContent = "失敗";
+              shareBtn2.textContent = "写真に保存";
+              alert("開けませんでした。「ダウンロード」から保存してください。");
             });
           });
-          var row2 = document.createElement("div");
-          row2.className = "file-item";
-          row2.appendChild(row);
-          row2.appendChild(btn);
-          if (shareBtn2) row2.appendChild(shareBtn2);
-          $("box-get-list").appendChild(row2);
-        });
+        }
+        var row2 = document.createElement("div");
+        row2.className = "file-item";
+        row2.appendChild(row);
+        row2.appendChild(btn);
+        if (shareBtn2) row2.appendChild(shareBtn2);
+        $("box-get-list").appendChild(row2);
       });
     }).catch(function (err) {
       setSt("box-get-status", "失敗しました：" + (err && err.message ? err.message : err), true);
@@ -1322,9 +1305,9 @@
   function loadHistory() {
     try { return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch (e) { return []; }
   }
-  function saveHistory(code, batch, names) {
+  function saveHistory(code, names) {
     var h = loadHistory();
-    h.unshift({ code: code, batch: batch, names: names, ts: Date.now() });
+    h.unshift({ code: code, names: names, ts: Date.now() });
     try { localStorage.setItem(LS_KEY, JSON.stringify(h.slice(0, 30))); } catch (e) {}
   }
   function renderHistory() {
@@ -1341,7 +1324,7 @@
       var label = document.createElement("span");
       label.className = "fname";
       var dt = new Date(item.ts);
-      label.textContent = item.code + "（" + (dt.getMonth() + 1) + "/" + dt.getDate() + "）" + item.names.join("、");
+      label.textContent = item.code + "（" + (dt.getMonth() + 1) + "/" + dt.getDate() + "）" + (item.names || []).join("、");
       var openBtn = document.createElement("button");
       openBtn.className = "dl-btn";
       openBtn.style.border = "none"; openBtn.style.cursor = "pointer";
@@ -1357,7 +1340,7 @@
       delBtn.style.cssText = "border:none;background:#ff3b30;color:#fff;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;cursor:pointer;margin-left:6px;";
       delBtn.addEventListener("click", function () {
         if (!confirm("コード " + item.code + " のファイルを全部消しますか？")) return;
-        deleteBatch(item);
+        deleteByCode(item.code);
       });
       var btns = document.createElement("span");
       btns.appendChild(openBtn); btns.appendChild(delBtn);
@@ -1365,19 +1348,13 @@
       area.appendChild(row);
     });
   }
-  function deleteBatch(item) {
-    ensureFirebase().then(function (fb) {
-      return fb.db.collection("boxfiles").where("batch", "==", item.batch).get().then(function (snap) {
-        var jobs = [];
-        snap.forEach(function (doc) {
-          var d = doc.data();
-          jobs.push(fb.st.ref().child(d.path).delete().catch(function () {}));
-          jobs.push(doc.ref.delete());
-        });
-        return Promise.all(jobs);
-      });
+  function deleteByCode(code) {
+    sbList(code).then(function (items) {
+      var paths = items.map(function (o) { return code + "/" + o.name; });
+      paths.push(code + "/_meta.json");
+      return sbDelete(paths).catch(function () {});
     }).then(function () {
-      var h = loadHistory().filter(function (x) { return x.batch !== item.batch; });
+      var h = loadHistory().filter(function (x) { return x.code !== code; });
       try { localStorage.setItem(LS_KEY, JSON.stringify(h)); } catch (e) {}
       renderHistory();
     }).catch(function () {
