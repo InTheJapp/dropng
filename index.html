@@ -384,7 +384,7 @@
   "use strict";
   var PREFIX = "soradrop-";
   var CHUNK = 16384;
-  var APP_VERSION = "1.9.0";
+  var APP_VERSION = "1.9.1";
 
   // ---------- 自動アップデート（PhysiQ方式：新版を検知したら自動で読み直す） ----------
   function isBusyNow() {
@@ -1339,8 +1339,19 @@
       delBtn.textContent = "削除";
       delBtn.style.cssText = "border:none;background:#ff3b30;color:#fff;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;cursor:pointer;margin-left:6px;";
       delBtn.addEventListener("click", function () {
-        if (!confirm("コード " + item.code + " のファイルを全部消しますか？")) return;
-        deleteByCode(item.code);
+        btns.innerHTML = "";
+        var ask = document.createElement("span");
+        ask.textContent = "消しますか？";
+        ask.style.cssText = "font-size:13px;font-weight:700;margin-right:6px;";
+        var yesBtn = document.createElement("button");
+        yesBtn.textContent = "消す";
+        yesBtn.style.cssText = "border:none;background:#ff3b30;color:#fff;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;cursor:pointer;";
+        yesBtn.addEventListener("click", function () { deleteByCode(item.code); });
+        var noBtn = document.createElement("button");
+        noBtn.textContent = "やめる";
+        noBtn.style.cssText = "border:none;background:rgba(120,120,128,.25);color:inherit;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;cursor:pointer;margin-left:6px;";
+        noBtn.addEventListener("click", function () { renderHistory(); });
+        btns.appendChild(ask); btns.appendChild(yesBtn); btns.appendChild(noBtn);
       });
       var btns = document.createElement("span");
       btns.appendChild(openBtn); btns.appendChild(delBtn);
