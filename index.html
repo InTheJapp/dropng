@@ -304,7 +304,7 @@
     <p class="note" style="margin-top:12px;">両方オフ＝そのまま送る（無加工）。「位置情報だけ消す」場合は撮影日時やカメラ機種などの情報はそのまま残ります。「全部消す」をオンにすると位置情報も含め全て消えます。設定はこの端末に保存され、P2P送信とファイル置き場の両方に適用されます。</p>
     <h2 style="margin-top:22px;">アプリの更新</h2>
     <button class="big-btn secondary" id="btn-update">最新版に更新する</button>
-    <p class="note" style="margin-top:8px;">現在のバージョン：1.7.1（新しい版が出ていたら、取り直して再読み込みします）</p>
+    <p class="note" style="margin-top:8px;">現在のバージョン：<span id="opt-ver">1.8.0</span>（新しい版は自動で検知して読み直します。手動で今すぐ確認もできます）</p>
   </div>
 
   <!-- 置き場画面 -->
@@ -349,7 +349,7 @@
   </div>
 
   <p class="note" style="text-align:center;">うまくいかないとき：両方ともこのページを開いたままにしてください。<br>大きいファイルはWi-Fi推奨。</p>
-  <p id="ver-line">DroPng ver 1.7.1</p>
+  <p id="ver-line">DroPng ver 1.8.0</p>
 </div>
 
 <nav id="dock">
@@ -388,6 +388,41 @@
   "use strict";
   var PREFIX = "soradrop-";
   var CHUNK = 16384;
+  var APP_VERSION = "1.8.0";
+
+  // ---------- 自動アップデート（PhysiQ方式：新版を検知したら自動で読み直す） ----------
+  function isBusyNow() {
+    var s2 = $("send-step2"), r2 = $("recv-step2");
+    if (s2 && !s2.classList.contains("hidden")) return true;
+    if (r2 && !r2.classList.contains("hidden")) return true;
+    if (window.__boxBusy) return true;
+    return false;
+  }
+  function checkUpdate() {
+    fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) {
+      if (!r.ok) return null;
+      return r.json();
+    }).then(function (v) {
+      if (!v || !v.version || v.version === APP_VERSION) return;
+      var target = v.version;
+      var tries = 0;
+      (function apply() {
+        if (isBusyNow() && tries < 60) { tries++; setTimeout(apply, 10000); return; }
+        try {
+          if (sessionStorage.getItem("dropng_reloaded_for") === target) return;
+          sessionStorage.setItem("dropng_reloaded_for", target);
+        } catch (e) {}
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+          navigator.serviceWorker.getRegistration().then(function (reg) {
+            if (reg) { reg.update().catch(function () {}); }
+            setTimeout(function () { location.reload(); }, 300);
+          }).catch(function () { location.reload(); });
+        } else {
+          location.reload();
+        }
+      })();
+    }).catch(function () {});
+  }
 
   function $(id) { return document.getElementById(id); }
   function fmtSize(n) {
@@ -885,6 +920,15 @@
   document.querySelectorAll("[data-back]").forEach(function (b) {
     b.addEventListener("click", function () { location.reload(); });
   });
+  // バージョン表示をAPP_VERSIONに合わせる＋自動チェック開始
+  if ($("ver-line")) $("ver-line").textContent = "DroPng ver " + APP_VERSION;
+  if ($("opt-ver")) $("opt-ver").textContent = APP_VERSION;
+  window.addEventListener("load", function () { setTimeout(checkUpdate, 1500); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") checkUpdate();
+  });
+  setInterval(checkUpdate, 20 * 60 * 1000);
+
   // ---------- 下部タブバー ----------
   var dockKey = "home";
   function setDockActive(key) {
