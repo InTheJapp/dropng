@@ -99,6 +99,7 @@
     <div id="send-step2" class="hidden">
       <p class="status">このコードを受け取る側で入力してもらってください</p>
       <div class="code-box" id="send-code">------</div>
+      <div id="qr-box" style="text-align:center;margin:8px 0;"></div>
       <div class="link-row">
         <input type="text" id="share-link" readonly>
         <button id="btn-copy-link">コピー</button>
@@ -122,6 +123,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (function () {
   "use strict";
@@ -147,8 +149,7 @@
   var sendPeer = null, sendConn = null;
 
   $("btn-to-send").addEventListener("click", function () { show("screen-send"); });
-  $("file-input").addEventListener("change", function (e) {
-    sendFiles = Array.prototype.slice.call(e.target.files || []);
+  function renderSendList() {
     var list = $("send-file-list");
     list.innerHTML = "";
     sendFiles.forEach(function (f) {
@@ -162,6 +163,19 @@
       list.appendChild(row);
     });
     $("btn-make-code").disabled = sendFiles.length === 0;
+  }
+  $("file-input").addEventListener("change", function (e) {
+    sendFiles = sendFiles.concat(Array.prototype.slice.call(e.target.files || []));
+    renderSendList();
+  });
+  var sendCard = $("screen-send");
+  sendCard.addEventListener("dragover", function (e) { e.preventDefault(); });
+  sendCard.addEventListener("drop", function (e) {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      sendFiles = sendFiles.concat(Array.prototype.slice.call(e.dataTransfer.files));
+      renderSendList();
+    }
   });
 
   $("btn-make-code").addEventListener("click", function () {
@@ -172,6 +186,13 @@
       $("send-code").textContent = code;
       var url = location.origin + location.pathname + "?c=" + code;
       $("share-link").value = url;
+      try {
+        if (typeof QRCode !== "undefined") {
+          var qb = $("qr-box");
+          qb.innerHTML = "";
+          new QRCode(qb, { text: url, width: 150, height: 150 });
+        }
+      } catch (e) {}
       $("send-step2").classList.remove("hidden");
       $("btn-make-code").disabled = true;
       setStatus("send-status", "相手の接続を待っています…", false);
@@ -262,10 +283,15 @@
       bar.appendChild(fill);
       area.appendChild(label); area.appendChild(bar);
 
-      conn.send(JSON.stringify({
-        type: "meta", index: idx, name: file.name,
-        size: file.size, mime: file.type || "application/octet-stream"
-      }));
+      sha256Hex(file).then(function (hash) {
+        conn.send(JSON.stringify({
+          type: "meta", index: idx, name: file.name,
+          size: file.size, mime: file.type || "application/octet-stream",
+          sha256: hash || ""
+        }));
+        startSending();
+      });
+      function startSending() {
 
       var offset = 0;
       var reader = new FileReader();
@@ -291,7 +317,22 @@
       } else {
         sliceNext();
       }
+      }
     });
+  }
+
+  function sha256Hex(blob) {
+    if (!window.crypto || !crypto.subtle || !blob.arrayBuffer) return Promise.resolve("");
+    return blob.arrayBuffer().then(function (buf) {
+      return crypto.subtle.digest("SHA-256", buf);
+    }).then(function (digest) {
+      var bytes = new Uint8Array(digest);
+      var hex = "";
+      for (var i = 0; i < bytes.length; i++) {
+        hex += ("0" + bytes[i].toString(16)).slice(-2);
+      }
+      return hex;
+    }).catch(function () { return ""; });
   }
 
   function waitForAck(conn, idx) {
@@ -389,7 +430,16 @@
   function finishFile() {
     var blob = new Blob(cur.chunks, { type: cur.meta.mime });
     var url = URL.createObjectURL(blob);
-    cur.pctEl.textContent = "完了 " + fmtSize(cur.meta.size);
+    var doneText = "完了 " + fmtSize(cur.meta.size);
+    cur.pctEl.textContent = doneText;
+    if (cur.meta.sha256) {
+      (function (pctEl, expected) {
+        sha256Hex(blob).then(function (actual) {
+          if (actual && actual === expected) pctEl.textContent = doneText + " ・完全性OK ✓";
+          else if (actual) pctEl.textContent = doneText + " ・⚠ ハッシュ不一致";
+        });
+      })(cur.pctEl, cur.meta.sha256);
+    }
     var dl = document.createElement("a");
     dl.className = "dl-btn";
     dl.href = url;
