@@ -168,6 +168,7 @@
       <button class="role-btn recv" id="btn-to-recv">受け取る<small>相手のコードを入力する</small></button>
     </div>
     <p class="note" style="margin-top:14px;">ファイルはサーバーを通らず、端末どうしで直接やり取りします（P2P）。このページを閉じると接続は切れます。</p>
+    <button class="qr-scan-btn" id="btn-to-options" style="margin-bottom:12px;">⚙️ オプション（EXIFプライバシー設定）</button>
     <button class="big-btn" id="btn-to-box" style="background:linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,0) 45%), rgba(255,149,0,.88);">📦 ファイル置き場（あとで取り出す）</button>
     <p class="note" style="margin-top:10px;">アプリとして使う：ブラウザの共有ボタン（または︙メニュー）→「ホーム画面に追加」で、アイコンから起動できるようになります。</p>
     <p class="note" style="margin-top:8px;">ファイルを置いておくと6桁コードが発行されます。あとからコードを入力すれば、どの端末からでも取り出せます。</p>
@@ -203,6 +204,27 @@
     <button class="qr-scan-btn" id="btn-scan-recv">📷 QRコードを読み取る</button>
     <p class="status" id="recv-status"></p>
     <div id="recv-file-list"></div>
+  </div>
+
+  <!-- オプション画面 -->
+  <div class="card hidden" id="screen-options">
+    <button class="back" data-back>← もどる</button>
+    <h2>⚙️ オプション</h2>
+    <p style="font-size:14px;font-weight:700;margin-bottom:6px;">写真のEXIFプライバシー（送るとき）</p>
+    <p class="note" style="margin-bottom:12px;">写真に含まれる撮影情報（EXIF）の扱いを選べます。処理は送信前のこの端末の中で行われ、画質は劣化しません。対象はJPEG写真のみです。</p>
+    <label class="file-item" style="cursor:pointer;">
+      <span>そのまま送る（無加工）</span>
+      <input type="radio" name="exif-mode" value="keep" style="width:20px;height:20px;">
+    </label>
+    <label class="file-item" style="cursor:pointer;">
+      <span>位置情報だけ消す（GPSのみ除去）</span>
+      <input type="radio" name="exif-mode" value="gps" style="width:20px;height:20px;">
+    </label>
+    <label class="file-item" style="cursor:pointer;">
+      <span>EXIFを全部消す</span>
+      <input type="radio" name="exif-mode" value="all" style="width:20px;height:20px;">
+    </label>
+    <p class="note" style="margin-top:12px;">位置情報だけ消す場合、撮影日時やカメラ機種などの情報はそのまま残ります。設定はこの端末に保存され、P2P送信とファイル置き場の両方に適用されます。</p>
   </div>
 
   <!-- 置き場画面 -->
@@ -284,11 +306,117 @@
     return n + " B";
   }
   function show(id) {
-    ["screen-home", "screen-send", "screen-recv"].forEach(function (s) {
+    ["screen-home", "screen-send", "screen-recv", "screen-options"].forEach(function (s) {
       $(s).classList.toggle("hidden", s !== id);
     });
     window.scrollTo(0, 0);
   }
+
+  // ---------- EXIFプライバシー ----------
+  function getExifMode() {
+    try { return localStorage.getItem("dropng_exif_mode") || "keep"; } catch (e) { return "keep"; }
+  }
+  $("btn-to-options").addEventListener("click", function () {
+    var mode = getExifMode();
+    document.querySelectorAll('input[name="exif-mode"]').forEach(function (r) {
+      r.checked = (r.value === mode);
+    });
+    show("screen-options");
+  });
+  document.querySelectorAll('input[name="exif-mode"]').forEach(function (r) {
+    r.addEventListener("change", function () {
+      try { localStorage.setItem("dropng_exif_mode", r.value); } catch (e) {}
+    });
+  });
+
+  // JPEGのEXIFを処理する。戻り値: {blob, applied:"gps"|"all"|""}
+  function processExif(file) {
+    var mode = getExifMode();
+    if (mode === "keep") return Promise.resolve({ blob: file, applied: "" });
+    if (!/image\/jpe?g/i.test(file.type || "") && !/\.jpe?g$/i.test(file.name)) {
+      return Promise.resolve({ blob: file, applied: "" });
+    }
+    return file.arrayBuffer().then(function (buf) {
+      try {
+        var out = editJpegExif(new Uint8Array(buf), mode);
+        if (!out) return { blob: file, applied: "" };
+        return { blob: new Blob([out], { type: "image/jpeg" }), applied: mode };
+      } catch (e) {
+        return { blob: file, applied: "" };
+      }
+    }).catch(function () { return { blob: file, applied: "" }; });
+  }
+
+  function editJpegExif(bytes, mode) {
+    if (bytes.length < 4 || bytes[0] !== 0xFF || bytes[1] !== 0xD8) return null;
+    var off = 2;
+    while (off + 4 <= bytes.length) {
+      if (bytes[off] !== 0xFF) return null;
+      var marker = (bytes[off] << 8) | bytes[off + 1];
+      if (marker === 0xFFDA || marker === 0xFFD9) return null; // SOS/EOI: EXIFはここまで
+      var segLen = (bytes[off + 2] << 8) | bytes[off + 3];
+      if (segLen < 2) return null;
+      if (marker === 0xFFE1 && segLen >= 8 &&
+          bytes[off + 4] === 0x45 && bytes[off + 5] === 0x78 && bytes[off + 6] === 0x69 &&
+          bytes[off + 7] === 0x66 && bytes[off + 8] === 0x00 && bytes[off + 9] === 0x00) {
+        // EXIF APP1 segment: [off, off+2+segLen)
+        if (mode === "all") {
+          var removed = new Uint8Array(bytes.length - (2 + segLen));
+          removed.set(bytes.subarray(0, off), 0);
+          removed.set(bytes.subarray(off + 2 + segLen), off);
+          return removed;
+        }
+        // mode === "gps": TIFFを解析してGPS IFDを無効化（バイト長は変えない）
+        var copy = new Uint8Array(bytes);
+        var tiff = off + 10; // "Exif\0\0" の直後
+        var little = copy[tiff] === 0x49 && copy[tiff + 1] === 0x49;
+        var big = copy[tiff] === 0x4D && copy[tiff + 1] === 0x4D;
+        if (!little && !big) return null;
+        function u16(p) { return little ? (copy[p] | (copy[p + 1] << 8)) : ((copy[p] << 8) | copy[p + 1]); }
+        function u32(p) {
+          return little
+            ? (copy[p] | (copy[p + 1] << 8) | (copy[p + 2] << 16) | (copy[p + 3] << 24)) >>> 0
+            : ((copy[p] << 24) | (copy[p + 1] << 16) | (copy[p + 2] << 8) | copy[p + 3]) >>> 0;
+        }
+        if (u16(tiff + 2) !== 42) return null;
+        var ifd0 = tiff + u32(tiff + 4);
+        if (ifd0 + 2 > copy.length) return null;
+        var count = u16(ifd0);
+        var gpsOff = 0;
+        for (var i = 0; i < count; i++) {
+          var ep = ifd0 + 2 + i * 12;
+          if (ep + 12 > copy.length) return null;
+          if (u16(ep) === 0x8825) { gpsOff = u32(ep + 8); break; }
+        }
+        if (!gpsOff) return null; // GPS情報なし
+        var gp = tiff + gpsOff;
+        if (gp + 2 > copy.length) return null;
+        var gcount = u16(gp);
+        // 件数を0にして、エントリ領域もゼロで埋める
+        copy[gp] = 0; copy[gp + 1] = 0;
+        var end = Math.min(gp + 2 + gcount * 12 + 4, copy.length);
+        for (var p = gp + 2; p < end; p++) copy[p] = 0;
+        return copy;
+      }
+      off += 2 + segLen;
+    }
+    return null;
+  }
+
+  // 送信前にEXIF処理を適用したファイル一覧を返す
+  function prepareFiles(files) {
+    var mode = getExifMode();
+    if (mode === "keep") return Promise.resolve(files.map(function (f) { return { file: f, applied: "" }; }));
+    return Promise.all(files.map(function (f) {
+      return processExif(f).then(function (res) {
+        if (!res.applied) return { file: f, applied: "" };
+        var nf = new File([res.blob], f.name, { type: "image/jpeg" });
+        return { file: nf, applied: res.applied };
+      });
+    }));
+  }
+
+  window.__prepareFiles = prepareFiles;
 
   // ---------- 送信側 ----------
   var sendFiles = [];
@@ -352,7 +480,14 @@
         if (typeof data === "string") {
           var msg;
           try { msg = JSON.parse(data); } catch (e) { return; }
-          if (msg.type === "ready") sendAllFiles();
+          if (msg.type === "ready") {
+            setStatus("send-status", "送信の準備中…", false);
+            prepareFiles(sendFiles).then(function (prepared) {
+              sendFiles = prepared.map(function (p) { return p.file; });
+              window.__preparedNotes = prepared.map(function (p) { return p.applied; });
+              sendAllFiles();
+            });
+          }
         }
       });
       conn.on("close", function () {
@@ -433,7 +568,8 @@
         conn.send(JSON.stringify({
           type: "meta", index: idx, name: file.name,
           size: file.size, mime: file.type || "application/octet-stream",
-          sha256: hash || ""
+          sha256: hash || "",
+          exif: (window.__preparedNotes && window.__preparedNotes[idx]) || ""
         }));
         startSending();
       });
@@ -546,7 +682,8 @@
         cur.row = document.createElement("div");
         cur.row.className = "file-item";
         var name = document.createElement("span");
-        name.className = "fname"; name.textContent = msg.name;
+        name.className = "fname";
+        name.textContent = msg.name + (msg.exif === "gps" ? "（位置情報なし）" : (msg.exif === "all" ? "（EXIFなし）" : ""));
         var pct = document.createElement("span");
         pct.className = "fsize"; pct.textContent = "0% / " + fmtSize(msg.size);
         cur.row.appendChild(name); cur.row.appendChild(pct);
@@ -818,14 +955,17 @@
     if (!putFiles.length) return;
     $("btn-box-upload").disabled = true;
     setSt("box-put-status", "置き場に接続中…", false);
-    ensureFirebase().then(function (fb) {
-      return makeCode(fb.db).then(function (code) {
-        var batch = randomId(14);
-        var chain = Promise.resolve();
-        putFiles.forEach(function (f, idx) {
-          chain = chain.then(function () { return uploadOne(fb, f, idx, code, batch); });
+    var prep = (window.__prepareFiles ? window.__prepareFiles(putFiles) : Promise.resolve(putFiles.map(function (f) { return { file: f, applied: "" }; })));
+    prep.then(function (prepared) {
+      return ensureFirebase().then(function (fb) {
+        return makeCode(fb.db).then(function (code) {
+          var batch = randomId(14);
+          var chain = Promise.resolve();
+          prepared.forEach(function (p, idx) {
+            chain = chain.then(function () { return uploadOne(fb, p.file, idx, code, batch, p.applied); });
+          });
+          return chain.then(function () { return { code: code, batch: batch }; });
         });
-        return chain.then(function () { return { code: code, batch: batch }; });
       });
     }).then(function (res) {
       setSt("box-put-status", "置けました 🎉", false);
@@ -857,7 +997,7 @@
     });
   }
 
-  function uploadOne(fb, file, idx, code, batch) {
+  function uploadOne(fb, file, idx, code, batch, applied) {
     return new Promise(function (resolve, reject) {
       var path = "box/" + batch + "/" + file.name;
       var ref = fb.st.ref().child(path);
@@ -868,10 +1008,10 @@
       var task = ref.put(file, meta);
       task.on("state_changed", function (snap) {
         var p = snap.totalBytes ? Math.floor(snap.bytesTransferred / snap.totalBytes * 100) : 0;
-        setSt("box-put-status", "アップロード中 " + (idx + 1) + "/" + putFiles.length + "：" + file.name + " " + p + "%", false);
+        setSt("box-put-status", "アップロード中 " + (idx + 1) + "件目：" + file.name + " " + p + "%", false);
       }, reject, function () {
         fb.db.collection("boxfiles").add({
-          code: code, batch: batch, name: file.name,
+          code: code, batch: batch, name: file.name, exif: applied || "",
           size: file.size, mime: file.type || "application/octet-stream",
           path: path,
           createdAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -909,7 +1049,7 @@
           var d = doc.data();
           var row = document.createElement("div");
           row.className = "file-item";
-          row.innerHTML = '<span class="fname">' + esc(d.name) + '</span><span class="fsize">' + fmtSize(d.size) + "</span>";
+          row.innerHTML = '<span class="fname">' + esc(d.name) + (d.exif === "gps" ? "（位置情報なし）" : (d.exif === "all" ? "（EXIFなし）" : "")) + '</span><span class="fsize">' + fmtSize(d.size) + "</span>";
           var btn = document.createElement("button");
           btn.className = "dl-btn";
           btn.style.border = "none";
