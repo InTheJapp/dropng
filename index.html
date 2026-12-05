@@ -183,17 +183,11 @@
   .dock-btn .di { font-size: 19px; line-height: 1.1; }
   .dock-btn.active { font-weight: 800; }
   #ver-line { text-align: center; font-size: 11px; color: rgba(22,35,63,.45); margin-top: 16px; }
-  #btn-refresh {
-    border: 1px solid rgba(255,255,255,.65); background: rgba(255,255,255,.5);
-    border-radius: 50%; width: 23px; height: 23px; font-size: 13px; line-height: 1;
-    cursor: pointer; vertical-align: middle; color: #16233f; padding: 0;
-  }
   @media (prefers-color-scheme: dark) {
     #dock { background: rgba(24,32,48,.55); border-color: rgba(255,255,255,.18); }
     #dock-pill { background: rgba(255,255,255,.20); }
     .dock-btn { color: #eef3fb; }
     #ver-line { color: rgba(238,243,251,.4); }
-    #btn-refresh { background: rgba(255,255,255,.14); color: #eef3fb; border-color: rgba(255,255,255,.25); }
   }
 
   /* ---- iOS風トグルスイッチ ---- */
@@ -308,6 +302,9 @@
       <span class="switch"><input type="checkbox" id="sw-all"><span class="track"></span><span class="knob"></span></span>
     </div>
     <p class="note" style="margin-top:12px;">両方オフ＝そのまま送る（無加工）。「位置情報だけ消す」場合は撮影日時やカメラ機種などの情報はそのまま残ります。「全部消す」をオンにすると位置情報も含め全て消えます。設定はこの端末に保存され、P2P送信とファイル置き場の両方に適用されます。</p>
+    <h2 style="margin-top:22px;">アプリの更新</h2>
+    <button class="big-btn secondary" id="btn-update">最新版に更新する</button>
+    <p class="note" style="margin-top:8px;">現在のバージョン：1.7.1（新しい版が出ていたら、取り直して再読み込みします）</p>
   </div>
 
   <!-- 置き場画面 -->
@@ -352,7 +349,7 @@
   </div>
 
   <p class="note" style="text-align:center;">うまくいかないとき：両方ともこのページを開いたままにしてください。<br>大きいファイルはWi-Fi推奨。</p>
-  <p id="ver-line">DroPng ver 1.7.0 <button id="btn-refresh" title="最新の状態に更新">↻</button></p>
+  <p id="ver-line">DroPng ver 1.7.1</p>
 </div>
 
 <nav id="dock">
@@ -918,7 +915,7 @@
   window.addEventListener("resize", function () { setDockActive(dockKey); });
   window.addEventListener("load", function () { setDockActive(dockKey); });
   setDockActive("home");
-  $("btn-refresh").addEventListener("click", function () {
+  $("btn-update").addEventListener("click", function () {
     if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
       navigator.serviceWorker.getRegistration().then(function (r) {
         if (r) r.update();
