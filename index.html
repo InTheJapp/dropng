@@ -155,6 +155,15 @@
     .progress { background: rgba(255,255,255,.14); }
   }
 
+  /* ---- iOS風トグルスイッチ ---- */
+  .switch { position: relative; width: 51px; height: 31px; flex: none; display: inline-block; }
+  .switch input { opacity: 0; width: 100%; height: 100%; position: absolute; inset: 0; margin: 0; cursor: pointer; z-index: 2; }
+  .switch .track { position: absolute; inset: 0; border-radius: 999px; background: rgba(120,120,128,.32); transition: background .3s ease, opacity .3s ease; }
+  .switch .knob { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.25), 0 0 1px rgba(0,0,0,.2); transition: transform .38s cubic-bezier(.34,1.6,.45,1), opacity .3s ease; }
+  .switch input:checked ~ .track { background: #34c759; }
+  .switch input:checked ~ .knob { transform: translateX(20px); }
+  .switch input:disabled ~ .track, .switch input:disabled ~ .knob { opacity: .35; }
+
   /* ---- Motion pack: Liquid Glass風スプリング ---- */
   .role-btn, .big-btn, .qr-scan-btn, .dl-btn, .link-row button, #img-viewer button, #qr-reader button {
     transition: transform .45s cubic-bezier(.34,1.9,.45,1), box-shadow .3s ease, filter .2s ease;
@@ -249,19 +258,15 @@
     <h2>⚙️ オプション</h2>
     <p style="font-size:14px;font-weight:700;margin-bottom:6px;">写真のEXIFプライバシー（送るとき）</p>
     <p class="note" style="margin-bottom:12px;">写真に含まれる撮影情報（EXIF）の扱いを選べます。処理は送信前のこの端末の中で行われ、画質は劣化しません。対象はJPEG写真のみです。</p>
-    <label class="file-item" style="cursor:pointer;">
-      <span>そのまま送る（無加工）</span>
-      <input type="radio" name="exif-mode" value="keep" style="width:20px;height:20px;">
-    </label>
-    <label class="file-item" style="cursor:pointer;">
-      <span>位置情報だけ消す（GPSのみ除去）</span>
-      <input type="radio" name="exif-mode" value="gps" style="width:20px;height:20px;">
-    </label>
-    <label class="file-item" style="cursor:pointer;">
+    <div class="file-item">
+      <span>位置情報（GPS）を消す</span>
+      <span class="switch"><input type="checkbox" id="sw-gps"><span class="track"></span><span class="knob"></span></span>
+    </div>
+    <div class="file-item">
       <span>EXIFを全部消す</span>
-      <input type="radio" name="exif-mode" value="all" style="width:20px;height:20px;">
-    </label>
-    <p class="note" style="margin-top:12px;">位置情報だけ消す場合、撮影日時やカメラ機種などの情報はそのまま残ります。設定はこの端末に保存され、P2P送信とファイル置き場の両方に適用されます。</p>
+      <span class="switch"><input type="checkbox" id="sw-all"><span class="track"></span><span class="knob"></span></span>
+    </div>
+    <p class="note" style="margin-top:12px;">両方オフ＝そのまま送る（無加工）。「位置情報だけ消す」場合は撮影日時やカメラ機種などの情報はそのまま残ります。「全部消す」をオンにすると位置情報も含め全て消えます。設定はこの端末に保存され、P2P送信とファイル置き場の両方に適用されます。</p>
   </div>
 
   <!-- 置き場画面 -->
@@ -353,17 +358,29 @@
   function getExifMode() {
     try { return localStorage.getItem("dropng_exif_mode") || "keep"; } catch (e) { return "keep"; }
   }
-  $("btn-to-options").addEventListener("click", function () {
+  function saveExifMode(mode) {
+    try { localStorage.setItem("dropng_exif_mode", mode); } catch (e) {}
+  }
+  function syncSwitches() {
     var mode = getExifMode();
-    document.querySelectorAll('input[name="exif-mode"]').forEach(function (r) {
-      r.checked = (r.value === mode);
-    });
+    $("sw-all").checked = (mode === "all");
+    $("sw-gps").checked = (mode === "gps");
+    $("sw-gps").disabled = $("sw-all").checked;
+  }
+  $("btn-to-options").addEventListener("click", function () {
+    syncSwitches();
     show("screen-options");
   });
-  document.querySelectorAll('input[name="exif-mode"]').forEach(function (r) {
-    r.addEventListener("change", function () {
-      try { localStorage.setItem("dropng_exif_mode", r.value); } catch (e) {}
-    });
+  $("sw-all").addEventListener("change", function () {
+    if ($("sw-all").checked) {
+      saveExifMode("all");
+    } else {
+      saveExifMode($("sw-gps").checked ? "gps" : "keep");
+    }
+    syncSwitches();
+  });
+  $("sw-gps").addEventListener("change", function () {
+    saveExifMode($("sw-gps").checked ? "gps" : "keep");
   });
 
   // JPEGのEXIFを処理する。戻り値: {blob, applied:"gps"|"all"|""}
