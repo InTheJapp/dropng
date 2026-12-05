@@ -86,6 +86,8 @@
       <button class="role-btn recv" id="btn-to-recv">受け取る<small>相手のコードを入力する</small></button>
     </div>
     <p class="note" style="margin-top:14px;">ファイルはサーバーを通らず、端末どうしで直接やり取りします（P2P）。このページを閉じると接続は切れます。</p>
+    <button class="big-btn" id="btn-to-box" style="background:#ff9500;">📦 ファイル置き場（あとで取り出す）</button>
+    <p class="note" style="margin-top:8px;">ファイルを置いておくと6桁コードが発行されます。あとからコードを入力すれば、どの端末からでも取り出せます。</p>
   </div>
 
   <!-- 送信画面 -->
@@ -119,11 +121,55 @@
     <div id="recv-file-list"></div>
   </div>
 
+  <!-- 置き場画面 -->
+  <div class="card hidden" id="screen-box">
+    <button class="back" id="box-back">← もどる</button>
+    <h2>📦 ファイル置き場</h2>
+    <div class="role-btns" style="margin-bottom:14px;">
+      <button class="role-btn send" id="box-tab-put" style="padding:12px 4px;font-size:15px;">置く</button>
+      <button class="role-btn recv" id="box-tab-get" style="padding:12px 4px;font-size:15px;">取り出す</button>
+    </div>
+
+    <div id="box-put">
+      <label class="file-label" for="box-file-input">＋ 置くファイルを選ぶ（複数OK）</label>
+      <input type="file" id="box-file-input" multiple class="hidden">
+      <div id="box-put-list"></div>
+      <button class="big-btn" id="btn-box-upload" disabled style="background:#ff9500;">置き場にアップロード</button>
+      <p class="status" id="box-put-status"></p>
+      <div id="box-put-result" class="hidden">
+        <p class="status">このコードで取り出せます（忘れると取り出せません）</p>
+        <div class="code-box" id="box-code">------</div>
+        <div id="box-qr" style="text-align:center;margin:8px 0;"></div>
+        <div class="link-row">
+          <input type="text" id="box-share-link" readonly>
+          <button id="btn-box-copy">コピー</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="box-get" class="hidden">
+      <input class="code-input" id="box-get-code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="------">
+      <button class="big-btn green" id="btn-box-find">探す</button>
+      <p class="status" id="box-get-status"></p>
+      <div id="box-get-list"></div>
+    </div>
+
+    <div style="margin-top:18px;">
+      <h2 style="font-size:14px;">この端末から置いたもの</h2>
+      <div id="box-history"></div>
+    </div>
+    <p class="note" style="margin-top:12px;">置き場の容量は無料枠で合計5GBまで。コードを知っている人は誰でも取り出せるので、他人に見せたくないファイルのコードは教えないでください。</p>
+  </div>
+
   <p class="note" style="text-align:center;">うまくいかないとき：両方ともこのページを開いたままにしてください。<br>大きいファイルはWi-Fi推奨。</p>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
 <script>
 (function () {
   "use strict";
@@ -464,6 +510,302 @@
     show("screen-recv");
     var m = /[?&]c=(\d{6})/.exec(location.search);
     if (m) $("recv-code").value = m[1];
+  }
+})();
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var FB_CONFIG = {
+    apiKey: "AIzaSyCoEe0fREx6JCMZTwDgYyDx41rqquHS83Y",
+    authDomain: "physiq-d2fee.firebaseapp.com",
+    projectId: "physiq-d2fee",
+    storageBucket: "physiq-d2fee.firebasestorage.app",
+    messagingSenderId: "102814571773",
+    appId: "1:102814571773:web:183c8bda537d8e57d2b294"
+  };
+  function $(id) { return document.getElementById(id); }
+  function fmtSize(n) {
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " GB";
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+    return n + " B";
+  }
+  function setSt(id, text, isErr) {
+    var el = $(id);
+    el.textContent = text;
+    el.className = "status" + (isErr ? " err" : "");
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  var fbReady = null;
+  function ensureFirebase() {
+    if (fbReady) return fbReady;
+    fbReady = new Promise(function (resolve, reject) {
+      try {
+        if (typeof firebase === "undefined") { reject(new Error("sdk")); return; }
+        if (!firebase.apps.length) firebase.initializeApp(FB_CONFIG);
+        firebase.auth().signInAnonymously().then(function () {
+          resolve({
+            db: firebase.firestore(),
+            st: firebase.storage()
+          });
+        }).catch(reject);
+      } catch (e) { reject(e); }
+    });
+    return fbReady;
+  }
+
+  function showBox() {
+    ["screen-home", "screen-send", "screen-recv"].forEach(function (s) {
+      $(s).classList.add("hidden");
+    });
+    $("screen-box").classList.remove("hidden");
+    window.scrollTo(0, 0);
+    renderHistory();
+  }
+  $("btn-to-box").addEventListener("click", showBox);
+  $("box-back").addEventListener("click", function () { location.href = location.pathname; });
+
+  $("box-tab-put").addEventListener("click", function () {
+    $("box-put").classList.remove("hidden");
+    $("box-get").classList.add("hidden");
+  });
+  $("box-tab-get").addEventListener("click", function () {
+    $("box-put").classList.add("hidden");
+    $("box-get").classList.remove("hidden");
+  });
+
+  // ---------- 置く ----------
+  var putFiles = [];
+  $("box-file-input").addEventListener("change", function (e) {
+    putFiles = Array.prototype.slice.call(e.target.files || []);
+    var list = $("box-put-list");
+    list.innerHTML = "";
+    putFiles.forEach(function (f) {
+      var row = document.createElement("div");
+      row.className = "file-item";
+      row.innerHTML = '<span class="fname">' + esc(f.name) + '</span><span class="fsize">' + fmtSize(f.size) + "</span>";
+      list.appendChild(row);
+    });
+    $("btn-box-upload").disabled = putFiles.length === 0;
+  });
+
+  function randomId(len) {
+    var chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+    var s = "";
+    for (var i = 0; i < len; i++) s += chars.charAt(Math.floor(Math.random() * chars.length));
+    return s;
+  }
+
+  $("btn-box-upload").addEventListener("click", function () {
+    if (!putFiles.length) return;
+    $("btn-box-upload").disabled = true;
+    setSt("box-put-status", "置き場に接続中…", false);
+    ensureFirebase().then(function (fb) {
+      return makeCode(fb.db).then(function (code) {
+        var batch = randomId(14);
+        var chain = Promise.resolve();
+        putFiles.forEach(function (f, idx) {
+          chain = chain.then(function () { return uploadOne(fb, f, idx, code, batch); });
+        });
+        return chain.then(function () { return { code: code, batch: batch }; });
+      });
+    }).then(function (res) {
+      setSt("box-put-status", "置けました 🎉", false);
+      $("box-code").textContent = res.code;
+      var url = location.origin + location.pathname + "?box=" + res.code;
+      $("box-share-link").value = url;
+      try {
+        if (typeof QRCode !== "undefined") {
+          var qb = $("box-qr");
+          qb.innerHTML = "";
+          new QRCode(qb, { text: url, width: 150, height: 150 });
+        }
+      } catch (e) {}
+      $("box-put-result").classList.remove("hidden");
+      saveHistory(res.code, res.batch, putFiles.map(function (f) { return f.name; }));
+      renderHistory();
+      $("btn-box-upload").disabled = false;
+    }).catch(function (err) {
+      setSt("box-put-status", "失敗しました：" + (err && err.message ? err.message : err) + "（置き場の初期設定がまだかも）", true);
+      $("btn-box-upload").disabled = false;
+    });
+  });
+
+  function makeCode(db) {
+    var code = String(Math.floor(100000 + Math.random() * 900000));
+    return db.collection("boxfiles").where("code", "==", code).limit(1).get().then(function (snap) {
+      if (snap.empty) return code;
+      return makeCode(db);
+    });
+  }
+
+  function uploadOne(fb, file, idx, code, batch) {
+    return new Promise(function (resolve, reject) {
+      var path = "box/" + batch + "/" + file.name;
+      var ref = fb.st.ref().child(path);
+      var meta = {
+        contentType: file.type || "application/octet-stream",
+        contentDisposition: "attachment; filename*=UTF-8''" + encodeURIComponent(file.name)
+      };
+      var task = ref.put(file, meta);
+      task.on("state_changed", function (snap) {
+        var p = snap.totalBytes ? Math.floor(snap.bytesTransferred / snap.totalBytes * 100) : 0;
+        setSt("box-put-status", "アップロード中 " + (idx + 1) + "/" + putFiles.length + "：" + file.name + " " + p + "%", false);
+      }, reject, function () {
+        fb.db.collection("boxfiles").add({
+          code: code, batch: batch, name: file.name,
+          size: file.size, mime: file.type || "application/octet-stream",
+          path: path,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        }).then(resolve, reject);
+      });
+    });
+  }
+
+  $("btn-box-copy").addEventListener("click", function () {
+    var inp = $("box-share-link");
+    inp.select();
+    inp.setSelectionRange(0, inp.value.length);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(inp.value);
+    else document.execCommand("copy");
+    $("btn-box-copy").textContent = "コピーした！";
+    setTimeout(function () { $("btn-box-copy").textContent = "コピー"; }, 1500);
+  });
+
+  // ---------- 取り出す ----------
+  $("btn-box-find").addEventListener("click", function () { findByCode($("box-get-code").value); });
+
+  function findByCode(raw) {
+    var code = String(raw || "").replace(/\D/g, "");
+    if (code.length !== 6) { setSt("box-get-status", "6桁のコードを入力してください。", true); return; }
+    setSt("box-get-status", "探しています…", false);
+    $("box-get-list").innerHTML = "";
+    ensureFirebase().then(function (fb) {
+      return fb.db.collection("boxfiles").where("code", "==", code).get().then(function (snap) {
+        if (snap.empty) {
+          setSt("box-get-status", "そのコードのファイルは見つかりませんでした。", true);
+          return;
+        }
+        setSt("box-get-status", snap.size + "件見つかりました", false);
+        snap.forEach(function (doc) {
+          var d = doc.data();
+          var row = document.createElement("div");
+          row.className = "file-item";
+          row.innerHTML = '<span class="fname">' + esc(d.name) + '</span><span class="fsize">' + fmtSize(d.size) + "</span>";
+          var btn = document.createElement("button");
+          btn.className = "dl-btn";
+          btn.style.border = "none";
+          btn.style.cursor = "pointer";
+          btn.textContent = "ダウンロード";
+          btn.addEventListener("click", function () {
+            btn.textContent = "準備中…";
+            fb.st.ref().child(d.path).getDownloadURL().then(function (url) {
+              var a = document.createElement("a");
+              a.href = url;
+              a.download = d.name;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              btn.textContent = "ダウンロード";
+            }).catch(function () {
+              btn.textContent = "失敗";
+            });
+          });
+          var row2 = document.createElement("div");
+          row2.className = "file-item";
+          row2.appendChild(row);
+          row2.appendChild(btn);
+          $("box-get-list").appendChild(row2);
+        });
+      });
+    }).catch(function (err) {
+      setSt("box-get-status", "失敗しました：" + (err && err.message ? err.message : err), true);
+    });
+  }
+
+  // ---------- この端末の履歴 ----------
+  var LS_KEY = "soradrop_box_history";
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch (e) { return []; }
+  }
+  function saveHistory(code, batch, names) {
+    var h = loadHistory();
+    h.unshift({ code: code, batch: batch, names: names, ts: Date.now() });
+    try { localStorage.setItem(LS_KEY, JSON.stringify(h.slice(0, 30))); } catch (e) {}
+  }
+  function renderHistory() {
+    var area = $("box-history");
+    var h = loadHistory();
+    area.innerHTML = "";
+    if (!h.length) {
+      area.innerHTML = '<p class="note">まだありません。</p>';
+      return;
+    }
+    h.forEach(function (item) {
+      var row = document.createElement("div");
+      row.className = "file-item";
+      var label = document.createElement("span");
+      label.className = "fname";
+      var dt = new Date(item.ts);
+      label.textContent = item.code + "（" + (dt.getMonth() + 1) + "/" + dt.getDate() + "）" + item.names.join("、");
+      var openBtn = document.createElement("button");
+      openBtn.className = "dl-btn";
+      openBtn.style.border = "none"; openBtn.style.cursor = "pointer";
+      openBtn.textContent = "開く";
+      openBtn.addEventListener("click", function () {
+        $("box-put").classList.add("hidden");
+        $("box-get").classList.remove("hidden");
+        $("box-get-code").value = item.code;
+        findByCode(item.code);
+      });
+      var delBtn = document.createElement("button");
+      delBtn.textContent = "削除";
+      delBtn.style.cssText = "border:none;background:#ff3b30;color:#fff;border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700;cursor:pointer;margin-left:6px;";
+      delBtn.addEventListener("click", function () {
+        if (!confirm("コード " + item.code + " のファイルを全部消しますか？")) return;
+        deleteBatch(item);
+      });
+      var btns = document.createElement("span");
+      btns.appendChild(openBtn); btns.appendChild(delBtn);
+      row.appendChild(label); row.appendChild(btns);
+      area.appendChild(row);
+    });
+  }
+  function deleteBatch(item) {
+    ensureFirebase().then(function (fb) {
+      return fb.db.collection("boxfiles").where("batch", "==", item.batch).get().then(function (snap) {
+        var jobs = [];
+        snap.forEach(function (doc) {
+          var d = doc.data();
+          jobs.push(fb.st.ref().child(d.path).delete().catch(function () {}));
+          jobs.push(doc.ref.delete());
+        });
+        return Promise.all(jobs);
+      });
+    }).then(function () {
+      var h = loadHistory().filter(function (x) { return x.batch !== item.batch; });
+      try { localStorage.setItem(LS_KEY, JSON.stringify(h)); } catch (e) {}
+      renderHistory();
+    }).catch(function () {
+      alert("削除に失敗しました");
+    });
+  }
+
+  // ?box=CODE で開かれたら自動で取り出し画面へ
+  var bm = /[?&]box=(\d{6})/.exec(location.search);
+  if (bm) {
+    showBox();
+    $("box-put").classList.add("hidden");
+    $("box-get").classList.remove("hidden");
+    $("box-get-code").value = bm[1];
+    findByCode(bm[1]);
   }
 })();
 </script>
