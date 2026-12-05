@@ -496,9 +496,30 @@
     var nm = document.createElement("span");
     nm.className = "fname"; nm.textContent = cur.meta.name;
     row2.appendChild(nm); row2.appendChild(dl);
+    if ((cur.meta.mime || "").indexOf("image/") === 0 || (cur.meta.mime || "").indexOf("video/") === 0) {
+      var shareBtn = document.createElement("button");
+      shareBtn.className = "dl-btn";
+      shareBtn.style.cssText = "border:none;cursor:pointer;background:#007aff;margin-left:6px;";
+      shareBtn.textContent = "写真に保存";
+      (function (b, n, t, u) {
+        shareBtn.addEventListener("click", function () { shareToPhotos(b, n, t, u); });
+      })(blob, cur.meta.name, cur.meta.mime, url);
+      row2.appendChild(shareBtn);
+    }
     $("recv-file-list").appendChild(row2);
     if (recvConn) recvConn.send(JSON.stringify({ type: "ack", index: cur.meta.index }));
     cur = null;
+  }
+
+  function shareToPhotos(blob, name, mime, fallbackUrl) {
+    try {
+      var file = new File([blob], name, { type: mime || blob.type || "application/octet-stream" });
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+        navigator.share({ files: [file] }).catch(function () {});
+        return;
+      }
+    } catch (e) {}
+    window.open(fallbackUrl, "_blank");
   }
 
   // ---------- 共通 ----------
@@ -704,6 +725,31 @@
           btn.style.border = "none";
           btn.style.cursor = "pointer";
           btn.textContent = "ダウンロード";
+          var shareBtn2 = null;
+          if ((d.mime || "").indexOf("image/") === 0 || (d.mime || "").indexOf("video/") === 0) {
+            shareBtn2 = document.createElement("button");
+            shareBtn2.className = "dl-btn";
+            shareBtn2.style.cssText = "border:none;cursor:pointer;background:#007aff;margin-left:6px;";
+            shareBtn2.textContent = "写真に保存";
+            shareBtn2.addEventListener("click", function () {
+              shareBtn2.textContent = "準備中…";
+              fb.st.ref().child(d.path).getDownloadURL().then(function (url) {
+                return fetch(url).then(function (r) { return r.blob(); }).then(function (blob) {
+                  shareBtn2.textContent = "写真に保存";
+                  try {
+                    var file = new File([blob], d.name, { type: d.mime || blob.type });
+                    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+                      navigator.share({ files: [file] }).catch(function () {});
+                      return;
+                    }
+                  } catch (e) {}
+                  window.open(url, "_blank");
+                });
+              }).catch(function () {
+                shareBtn2.textContent = "写真に保存";
+              });
+            });
+          }
           btn.addEventListener("click", function () {
             btn.textContent = "準備中…";
             fb.st.ref().child(d.path).getDownloadURL().then(function (url) {
@@ -722,6 +768,7 @@
           row2.className = "file-item";
           row2.appendChild(row);
           row2.appendChild(btn);
+          if (shareBtn2) row2.appendChild(shareBtn2);
           $("box-get-list").appendChild(row2);
         });
       });
